@@ -4,16 +4,35 @@ A Dynamic Island for the **KDE Plasma 6** panel. One small widget sits in your b
 
 > Works on Wayland, built and tested on Arch / Manjaro with Plasma 6.
 
+## At a glance
 
-<img width="284" height="80" alt="image" src="https://github.com/user-attachments/assets/5e370a0f-db6c-4c1d-bd86-57cfbc6eb04b" />
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img width="320" alt="Idle pill showing a greeting" src="https://github.com/user-attachments/assets/5e370a0f-db6c-4c1d-bd86-57cfbc6eb04b" />
+      <br /><sub>Idle — a greeting in your bar</sub>
+    </td>
+    <td align="center" width="50%">
+      <img width="320" alt="Media pill showing the current track" src="https://github.com/user-attachments/assets/f2643de7-3e7a-440e-8e78-95d111641664" />
+      <br /><sub>Media — track and output device</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img width="320" alt="Packages pill showing install progress" src="https://github.com/user-attachments/assets/becc30f1-4749-4399-a52d-4dfa72e30ba4" />
+      <br /><sub>Packages — live install progress</sub>
+    </td>
+    <td align="center" width="50%">
+      <img width="320" alt="Local LLM pill showing model and state" src="https://github.com/user-attachments/assets/f18d8d3c-8fc2-48d2-b21a-d04453ae608c" />
+      <br /><sub>Local LLM — model and state</sub>
+    </td>
+  </tr>
+</table>
 
-<img width="645" height="85" alt="image" src="https://github.com/user-attachments/assets/f2643de7-3e7a-440e-8e78-95d111641664" />
-
-<img width="407" height="85" alt="image" src="https://github.com/user-attachments/assets/becc30f1-4749-4399-a52d-4dfa72e30ba4" />
-
-<img width="422" height="101" alt="image" src="https://github.com/user-attachments/assets/f18d8d3c-8fc2-48d2-b21a-d04453ae608c" />
-
-<img width="447" height="432" alt="image" src="https://github.com/user-attachments/assets/c8366da9-6a4e-4c1e-8d81-0069441a804f" />
+<p align="center">
+  <img width="440" alt="Hovering the widget expands it into four cards: System, Media, Local LLM and Packages" src="https://github.com/user-attachments/assets/c8366da9-6a4e-4c1e-8d81-0069441a804f" />
+  <br /><sub>Hover to expand — System, Media, Local LLM and Packages at a glance</sub>
+</p>
 
 ---
 
