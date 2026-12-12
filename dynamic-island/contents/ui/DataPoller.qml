@@ -109,6 +109,32 @@ Item {
             islandRoot.mediaText = formattedInfo
     }
 
+    readonly property int llmTimeoutMs: 10000
+
+    function applyLlmSample(o) {
+        islandRoot.llmData = o || ({})
+        updatePillLlmDisplay(o)
+        if (islandRoot.userSticky === "llm" && !islandRoot.llmModeActive)
+            islandRoot.userSticky = ""
+    }
+
+    function pollLlm() {
+        // Expire even when the file disappears or parsing fails after a good read.
+        var last = islandRoot.llmData.updated_ms || 0
+        var age = Date.now() - last
+        if (last && (age < 0 || age >= llmTimeoutMs))
+            applyLlmSample(null)
+
+        readJsonFile(llmJsonFile, function (o) {
+            if (!islandRoot || !o || typeof o.updated_ms !== "number")
+                return
+            var sampleAge = Date.now() - o.updated_ms
+            if (sampleAge >= 0 && sampleAge < llmTimeoutMs &&
+                    o.updated_ms > (islandRoot.llmData.updated_ms || 0))
+                applyLlmSample(o)
+        })
+    }
+
     function readJsonCaches() {
         if (!islandRoot)
             return
@@ -134,12 +160,7 @@ Item {
             if (islandRoot.userSticky === "install" && !islandRoot.installModeActive)
                 islandRoot.userSticky = ""
         })
-        readJsonFile(llmJsonFile, function (o) {
-            islandRoot.llmData = o
-            updatePillLlmDisplay(o)
-            if (islandRoot.userSticky === "llm" && !islandRoot.llmModeActive)
-                islandRoot.userSticky = ""
-        })
+        pollLlm()
         if (islandRoot.userSticky === "media" && !islandRoot.mediaModeActive)
             islandRoot.userSticky = ""
     }

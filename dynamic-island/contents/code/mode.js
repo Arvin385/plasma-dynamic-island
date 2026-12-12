@@ -56,19 +56,23 @@ function getDisplayText(mode, d) {
     }
     // Idle: greeting on the pill. System metrics only when System is prioritized.
     if (mode === "system" && d.userSticky === "system") {
-        var cpu = Math.round(Number((d.sysData && d.sysData.cpu) || 0))
-        var ram = Math.round(Number((d.sysData && d.sysData.ram) || 0))
-        var gpus = (d.sysData && d.sysData.gpus) ? d.sysData.gpus : []
-        var gpuTxt = ""
-        if (gpus && gpus.length) {
-            for (var i = 0; i < gpus.length; ++i) {
-                if (i) gpuTxt += " "
-                gpuTxt += "GPU" + i + " " + Math.round(Number(gpus[i].util || 0)) + "%"
-            }
-        } else {
-            gpuTxt = "GPU —"
-        }
-        return "CPU " + cpu + "% · RAM " + ram + "% · " + gpuTxt
+        return systemText(d.sysData || {}, false)
     }
     return d.idleGreeting
+}
+
+function percentage(value) {
+    return typeof value === "number" && value >= 0 && value <= 100
+        ? Math.round(value) + "%" : "N/A"
+}
+
+function systemText(data, expanded) {
+    var text = "CPU " + percentage(data.cpu) + " · RAM " + percentage(data.ram)
+    var gpus = data.gpus || []
+    if (!gpus.length) return text + " · GPU N/A"
+    for (var i = 0; i < gpus.length; ++i) {
+        var label = expanded && gpus[i].name ? gpus[i].name : "GPU" + i
+        text += (expanded ? "\n" : " · ") + label + " " + percentage(gpus[i].util)
+    }
+    return text
 }

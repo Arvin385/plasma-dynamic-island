@@ -30,6 +30,7 @@ Item {
         implicitHeight: row.implicitHeight + 16
         height: implicitHeight
         radius: 14
+
         color: root.prioritized ? Qt.lighter(root.cardColor, 1.15) : root.cardColor
         opacity: root.dimmed ? 0.72 : 1
         border.width: root.glowColor.a > 0 ? 1.5 : 0
@@ -45,6 +46,7 @@ Item {
             width: parent.width - 16
 
             PriorityDot {
+                visible: root.modeId !== "ambient"
                 anchors.verticalCenter: parent.verticalCenter
                 prioritized: root.prioritized
                 accent: islandRoot ? islandRoot.accentGreen : "#3DDC97"
@@ -57,8 +59,8 @@ Item {
 
                 Text {
                     text: root.title
-                    color: Qt.rgba(1, 1, 1, 0.45)
-                    font.pixelSize: 9
+                    color: root.modeId === "ambient" ? ModeColors.ambientHeading : Qt.rgba(1, 1, 1, 0.45)
+                    font.pixelSize: 12
                     font.weight: Font.DemiBold
                     font.letterSpacing: 0.9
                     font.capitalization: Font.AllUppercase
@@ -79,7 +81,8 @@ Item {
             onEntered: if (islandRoot) islandRoot.cancelCollapse()
             onClicked: {
                 if (!islandRoot) return
-                if (modeId === "system") islandRoot.activateSystemMonitor()
+                if (modeId === "ambient") islandRoot.activateAmbient()
+                else if (modeId === "system") islandRoot.activateSystemMonitor()
                 else if (modeId === "media") islandRoot.activateMediaPlayer()
                 else if (modeId === "llm") islandRoot.activateLlmRunner()
                 else if (modeId === "install") islandRoot.activateInstallTerminal()

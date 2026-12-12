@@ -15,6 +15,15 @@ import "../code/measure.js" as Measure
 PlasmoidItem {
     id: root
 
+    readonly property var settings: Plasmoid.configuration
+    readonly property alias ambient: assistant
+    AmbientMonitor {
+        id: assistant
+        settings: root.settings
+        tasksModel: tasks2Model
+    }
+    function activateAmbient() { assistant.openAgent() }
+
     // Widget properties
     property string mediaText: ""
     property string activePlayer: ""
@@ -42,6 +51,8 @@ PlasmoidItem {
     property int playerPid: 0
 
     property real animatedWidth: 200
+    readonly property int panelWidth: Math.round(animatedWidth)
+    property real labelOpacity: 1
     property real lastTargetWidth: -1
     // Smoothed LLM pill suffix — avoids choppy width from tok/s flicker
     property real pillLlmTps: 0
@@ -50,7 +61,8 @@ PlasmoidItem {
     // Staged text: grow expands first, then commits; shrink commits text first
     property string visibleDisplayText: ""
     property string pendingDisplayText: ""
-    property bool awaitingGrowCommit: false
+    property bool visibleMedia: false
+    property bool pendingMedia: false
 
     // v1.3 structured caches
     property var sysData: ({})
@@ -61,6 +73,7 @@ PlasmoidItem {
     property color accentGreen: "#3DDC97"
 
     readonly property bool mediaModeActive: {
+        if (!settings.showMedia) return false
         // Live MPRIS wins; paused/stopped leaves media mode until play resumes
         var player = mpris2Model.currentPlayer
         if (player)
@@ -68,6 +81,7 @@ PlasmoidItem {
         return !!(mediaData && mediaData.playing === true)
     }
     readonly property bool installModeActive: {
+        if (!settings.showInstall) return false
         if (!installData || !installData.action || installData.action === "none") {
             return isInstalling || isUninstalling || isInstalled || isUninstalled
         }
@@ -78,13 +92,14 @@ PlasmoidItem {
         }
         return true
     }
-    readonly property bool llmModeActive: !!(llmData && (llmData.model || llmData.loaded))
+    readonly property bool llmModeActive: settings.showLlm && !!(llmData && (llmData.model || llmData.loaded))
 
     readonly property string defaultPriority:
         Mode.defaultPriority(installModeActive, mediaModeActive, llmModeActive)
 
     readonly property string priorityMode:
-        Mode.resolvePriority(userSticky, installModeActive, mediaModeActive, llmModeActive, defaultPriority)
+        assistant.onPill ? "ambient" :
+        Mode.resolvePriority(userSticky === "system" && !settings.showSystem ? "" : userSticky, installModeActive, mediaModeActive, llmModeActive, defaultPriority)
 
     function setPriority(mode) { userSticky = mode }
 
@@ -98,7 +113,7 @@ PlasmoidItem {
 
     // Structured install action from JSON
     readonly property string installAction: {
-        if (installData && installData.action && installData.action !== "none")
+        if (settings.showInstall && !assistant.onPill && installData && installData.action && installData.action !== "none")
             return String(installData.action).toLowerCase()
         return ""
     }
@@ -142,14 +157,14 @@ PlasmoidItem {
 
     Layout.fillWidth: false
     Layout.fillHeight: false
-    Layout.preferredWidth: animatedWidth
+    Layout.preferredWidth: panelWidth
     Layout.preferredHeight: fixedHeight
     Layout.minimumWidth: minWidth
     Layout.maximumWidth: maxWidth
     Layout.minimumHeight: fixedHeight
     Layout.maximumHeight: fixedHeight
 
-    width: animatedWidth
+    width: panelWidth
     height: fixedHeight
 
     // Panel shows the pill; hover opens fullRepresentation as a popup beyond the bar
@@ -182,21 +197,11 @@ PlasmoidItem {
         onTriggered: root.expanded = false
     }
 
-    readonly property int widthAnimMs: 520
-
     Timer {
         id: contentTransitionTimer
         interval: 90
         repeat: false
         onTriggered: root.runContentTransition()
-    }
-
-    // After grow animation finishes, commit the new text
-    Timer {
-        id: growCommitTimer
-        interval: root.widthAnimMs
-        repeat: false
-        onTriggered: root.commitGrowText()
     }
 
     // Measure unconstrained text (same font as the label) — always the *desired* string
@@ -221,12 +226,28 @@ PlasmoidItem {
         font.letterSpacing: 0.3
     }
 
-    Behavior on animatedWidth {
-        id: widthBehavior
-        enabled: true
+    // Keep glyphs offscreen while the panel negotiates its new geometry.
+    SequentialAnimation {
+        id: resizeTransition
         NumberAnimation {
-            duration: root.widthAnimMs
+            target: root; property: "labelOpacity"; to: 0
+            duration: 70; easing.type: Easing.InQuad
+        }
+        ScriptAction {
+            script: {
+                if (root.lastTargetWidth < root.animatedWidth)
+                    root.commitPillContent()
+            }
+        }
+        NumberAnimation {
+            target: root; property: "animatedWidth"; to: root.lastTargetWidth
+            duration: root.lastTargetWidth === root.animatedWidth ? 0 : 220
             easing.type: Easing.InOutCubic
+        }
+        ScriptAction { script: root.commitPillContent() }
+        NumberAnimation {
+            target: root; property: "labelOpacity"; to: 1
+            duration: 110; easing.type: Easing.OutCubic
         }
     }
 
@@ -264,47 +285,29 @@ PlasmoidItem {
         scheduleContentTransition()
     }
 
-    function commitVisibleText(text) {
-        if (visibleDisplayText === text)
-            return
-        visibleDisplayText = text
-    }
-
-    function commitGrowText() {
-        if (!awaitingGrowCommit)
-            return
-        awaitingGrowCommit = false
-        commitVisibleText(pendingDisplayText)
+    function commitPillContent() {
+        visibleDisplayText = pendingDisplayText
+        visibleMedia = pendingMedia
     }
 
     function runContentTransition() {
-        var next = desiredDisplayText
-        pendingDisplayText = next
-        var target = widthForDisplayText(next)
-
-        var grow = target > animatedWidth + 12
-        var shrink = target < animatedWidth - 12
-
-        if (grow) {
-            // Expand first, keep old text until width lands
-            awaitingGrowCommit = true
-            lastTargetWidth = target
-            animatedWidth = target
-            if (growCommitTimer)
-                growCommitTimer.restart()
-            return
+        var mediaChanged = pendingMedia !== isMediaOnly
+        pendingMedia = isMediaOnly
+        pendingDisplayText = desiredDisplayText
+        var target = widthForDisplayText(pendingDisplayText)
+        // Frequent status updates should not restart a resize or blink the label.
+        if (Math.abs(target - lastTargetWidth) < 12) {
+            if (!mediaChanged) {
+                if (!resizeTransition.running || (animatedWidth === lastTargetWidth && visibleMedia === pendingMedia))
+                    commitPillContent()
+                return
+            }
+            // Even an equal-width song needs the outgoing label to fade first.
+            target = lastTargetWidth
         }
-
-        // Shrink or same-size: text first, then width (shrink path you like)
-        awaitingGrowCommit = false
-        if (growCommitTimer)
-            growCommitTimer.stop()
-        commitVisibleText(next)
-
-        if (!shrink && Math.abs(target - lastTargetWidth) < 12 && Math.abs(target - animatedWidth) < 12)
-            return
+        resizeTransition.stop()
         lastTargetWidth = target
-        animatedWidth = target
+        resizeTransition.start()
     }
 
     function syncIslandWidth() { scheduleContentTransition() }
@@ -409,6 +412,7 @@ PlasmoidItem {
     // Display logic delegates to the pure mode.js builder; the data object is read
     // inside this binding so reactivity stays on the root.
     function getDisplayText() {
+        if (priorityMode === "ambient") return assistant.label
         return Mode.getDisplayText(priorityMode, {
             installData: installData,
             mediaData: mediaData,
@@ -430,8 +434,9 @@ PlasmoidItem {
 
         dataPoller.syncMprisPlayer()
 
-        visibleDisplayText = desiredDisplayText
         pendingDisplayText = desiredDisplayText
+        pendingMedia = isMediaOnly
+        commitPillContent()
         lastTargetWidth = widthForDisplayText(desiredDisplayText)
         animatedWidth = lastTargetWidth
         syncIslandWidth()

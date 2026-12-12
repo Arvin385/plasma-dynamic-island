@@ -5,6 +5,19 @@ import org.kde.kirigami 2.20 as Kirigami
 
 Kirigami.FormLayout {
     id: page
+    property alias cfg_showSystem: showSystem.checked
+    property alias cfg_showMedia: showMedia.checked
+    property alias cfg_showLlm: showLlm.checked
+    property alias cfg_showInstall: showInstall.checked
+    property alias cfg_showAmbient: showAmbient.checked
+
+    Label { text: "Visible mode cards"; font.bold: true }
+    CheckBox { id: showSystem; text: "System" }
+    CheckBox { id: showMedia; text: "Media" }
+    CheckBox { id: showLlm; text: "Local LLM" }
+    CheckBox { id: showInstall; text: "Packages" }
+    CheckBox { id: showAmbient; text: "Ambient Intelligence" }
+
 
     // The cfg_ prefix binds this field to the `userName` entry in config/main.xml.
     property alias cfg_userName: nameField.text

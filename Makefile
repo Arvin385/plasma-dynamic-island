@@ -7,6 +7,22 @@ BIN_DIR     ?= $(PREFIX)/bin
 
 .PHONY: install uninstall plasma check
 
+# Reload plasmashell safely. A bare `plasmashell --replace` inherits the
+# calling shell's environment; from a tty/ssh shell (no DISPLAY or
+# WAYLAND_DISPLAY) Qt aborts in createEventDispatcher and dumps core.
+# Prefer the systemd user service (it owns the session environment);
+# only fall back to --replace when a display environment exists.
+define reload_plasmashell
+	if systemctl --user cat plasma-plasmashell.service >/dev/null 2>&1; then \
+		systemctl --user restart plasma-plasmashell; \
+	elif [ -n "$$WAYLAND_DISPLAY" ] || [ -n "$$DISPLAY" ]; then \
+		{ plasmashell --replace >/dev/null 2>&1 </dev/null & }; \
+	else \
+		echo "warning: no plasma-plasmashell.service and no display environment;"; \
+		echo "         skipping plasmashell reload (run 'make plasma' from your desktop terminal)"; \
+	fi
+endef
+
 check:
 	@command -v kpackagetool6 >/dev/null || { \
 		echo "error: kpackagetool6 not found. On Arch/Manjaro install plasma-workspace / plasma-desktop."; \
@@ -31,6 +47,7 @@ install: check
 	mkdir -p "$(SHARE_DIR)/scripts" "$(BIN_DIR)" "$(HOME)/.config/autostart"
 	# v1.3 collector only — the legacy collector is not shipped
 	install -m 755 scripts/di-v13-collector.sh "$(SHARE_DIR)/scripts/di-v13-collector.sh"
+	install -m 644 scripts/di-gpu.py "$(SHARE_DIR)/scripts/di-gpu.py"
 	install -m 755 scripts/di-activate-pid.sh "$(BIN_DIR)/di-activate-pid.sh"
 	install -m 644 data/plasma-dynamic-island-autostart.desktop \
 		"$(HOME)/.config/autostart/plasma-dynamic-island-collector.desktop"
@@ -46,9 +63,9 @@ install: check
 	@ps -eo pid=,args= | awk '/\/plasma-dynamic-island\/scripts\/di-v13-collector\.sh($$| )/ {print $$1}' | while read -r pid; do kill "$$pid" 2>/dev/null || true; done
 	@sleep 0.2
 	@nohup "$(SHARE_DIR)/scripts/di-v13-collector.sh" >/tmp/di-v13-collector.log 2>&1 </dev/null & echo $$! > "$(SHARE_DIR)/collector.pid"
-	@# Soft reload — do not fail install if plasmashell replace is denied
-	@plasmashell --replace >/dev/null 2>&1 </dev/null & \
-		echo "Installed $(PLUGIN_ID)"; \
+	@# Soft reload — do not fail install if the reload is denied
+	@$(reload_plasmashell)
+	@echo "Installed $(PLUGIN_ID)"; \
 		echo ""; \
 		echo "Add to panel: right-click panel → Add Widgets → search \"Dynamic Island\""; \
 		echo "Collector log: /tmp/di-v13-collector.log"; \
@@ -61,9 +78,9 @@ uninstall:
 	rm -rf "$(SHARE_DIR)"
 	rm -f "$(BIN_DIR)/di-activate-pid.sh"
 	rm -f "$(HOME)/.config/autostart/plasma-dynamic-island-collector.desktop"
-	@plasmashell --replace >/dev/null 2>&1 </dev/null & \
-		echo "Removed $(PLUGIN_ID), collector scripts, and autostart entry"
+	@$(reload_plasmashell)
+	@echo "Removed $(PLUGIN_ID), collector scripts, and autostart entry"
 
 plasma:
-	@plasmashell --replace >/dev/null 2>&1 </dev/null &
+	@$(reload_plasmashell)
 	@echo "plasmashell reload requested"

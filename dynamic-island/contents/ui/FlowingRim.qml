@@ -15,10 +15,18 @@ Canvas {
     property real pillHeight: 0
     property bool pillActive: false
 
-    width: pillWidth + rimThickness * 2
+    // Keep the backing texture stable while the outline changes width.
+    property real maxPillWidth: pillWidth
+    width: Math.max(maxPillWidth, pillWidth) + rimThickness * 2
     height: pillHeight + rimThickness * 2
 
-    property real gradientShift: 0
+    onPillWidthChanged: requestPaint()
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
+
+    // Store a fraction of a cycle, so resizing cannot reinterpret past motion.
+    property real gradientPhase: 0
+    readonly property real loopWidth: Math.max(pillWidth * 8, 1)
 
     transformOrigin: Item.Center
     scale: hovered ? 1.02 : 1.0
@@ -51,12 +59,17 @@ Canvas {
         const r = h / 2 + 3
         const strokeInset = rimThickness
 
-        ctx.translate(strokeInset, strokeInset)
+        ctx.translate((width - w) / 2, strokeInset)
 
         const dom = dominantColor
-        const loopWidth = Math.max(w * 8, 1)
-        const offset = gradientShift % loopWidth
-        const gradient = ctx.createLinearGradient(-loopWidth + offset, 0, offset, 0)
+        const offset = gradientPhase * loopWidth
+        // Canvas clamps beyond the last stop. Repeat the cycle across the seam.
+        const gradient = ctx.createLinearGradient(offset - loopWidth, 0, offset + loopWidth, 0)
+        const addStop = function(position, color) {
+            gradient.addColorStop(position / 2, color)
+            if (position > 0)
+                gradient.addColorStop((1 + position) / 2, color)
+        }
 
         if (accentGlow) {
             const bright = qmlColorToRgba(Qt.lighter(dom, 2.2), 1.0)
@@ -71,24 +84,24 @@ Canvas {
             const mintPurp = qmlColorToRgba(blendColors(blendColors(dom, mintAccent, 0.2), blendColors(dom, purpAccent, 0.2), 0.4))
             const purpGold = qmlColorToRgba(blendColors(blendColors(dom, purpAccent, 0.2), blendColors(dom, goldAccent, 0.2), 0.4))
 
-            gradient.addColorStop(0.00, bright)
-            gradient.addColorStop(0.15, domMint)
-            gradient.addColorStop(0.30, bright)
-            gradient.addColorStop(0.40, mintPurp)
-            gradient.addColorStop(0.50, domPurp)
-            gradient.addColorStop(0.60, purpGold)
-            gradient.addColorStop(0.70, bright)
-            gradient.addColorStop(0.85, domGold)
-            gradient.addColorStop(1.00, bright)
+            addStop(0.00, bright)
+            addStop(0.15, domMint)
+            addStop(0.30, bright)
+            addStop(0.40, mintPurp)
+            addStop(0.50, domPurp)
+            addStop(0.60, purpGold)
+            addStop(0.70, bright)
+            addStop(0.85, domGold)
+            addStop(1.00, bright)
         } else {
             // Wood: glow tracks the background, only a touch brighter.
             const softBright = qmlColorToRgba(Qt.lighter(dom, 1.18), 1.0)
             const softMid = qmlColorToRgba(Qt.lighter(dom, 1.08), 1.0)
-            gradient.addColorStop(0.00, softMid)
-            gradient.addColorStop(0.35, softBright)
-            gradient.addColorStop(0.55, softMid)
-            gradient.addColorStop(0.80, softBright)
-            gradient.addColorStop(1.00, softMid)
+            addStop(0.00, softMid)
+            addStop(0.35, softBright)
+            addStop(0.55, softMid)
+            addStop(0.80, softBright)
+            addStop(1.00, softMid)
         }
 
         ctx.save()
@@ -116,7 +129,7 @@ Canvas {
         running: rim.pillActive && rim.pillWidth > 0
         repeat: true
         onTriggered: {
-            rim.gradientShift += 6
+            rim.gradientPhase = (rim.gradientPhase + 6 / rim.loopWidth) % 1
             rim.requestPaint()
         }
     }

@@ -12,13 +12,13 @@ Item {
 
     Layout.fillWidth: false
     Layout.fillHeight: false
-    Layout.preferredWidth: islandRoot ? islandRoot.animatedWidth : 200
+    Layout.preferredWidth: islandRoot ? islandRoot.panelWidth : 200
     Layout.preferredHeight: islandRoot ? islandRoot.fixedHeight : 48
     Layout.minimumWidth: islandRoot ? islandRoot.minWidth : 120
     Layout.maximumWidth: islandRoot ? islandRoot.maxWidth : 650
     Layout.minimumHeight: islandRoot ? islandRoot.fixedHeight : 48
     Layout.maximumHeight: islandRoot ? islandRoot.fixedHeight : 48
-    width: islandRoot ? islandRoot.animatedWidth : 200
+    width: islandRoot ? islandRoot.panelWidth : 200
     height: islandRoot ? islandRoot.fixedHeight : 48
 
     Rectangle {
@@ -41,7 +41,8 @@ Item {
             )
             : Qt.rgba(0.08, 0.08, 0.08, 1.0)
 
-        border.color: Qt.darker(Qt.lighter(dominantColor, 1.2), 1.2)
+        border.color: islandRoot && islandRoot.priorityMode === "ambient"
+            ? ModeColors.ambientSilver : Qt.darker(Qt.lighter(dominantColor, 1.2), 1.2)
         color: dominantColor
 
         opacity: hovered ? 1.0 : 0.9
@@ -72,7 +73,8 @@ Item {
 
             onClicked: {
                 if (!islandRoot) return
-                if (islandRoot.priorityMode === "install")
+                if (islandRoot.priorityMode === "ambient") islandRoot.activateAmbient()
+                else if (islandRoot.priorityMode === "install")
                     islandRoot.activateInstallTerminal()
                 else if (islandRoot.priorityMode === "media")
                     islandRoot.activateMediaPlayer()
@@ -84,6 +86,8 @@ Item {
 
     FlowingRim {
         anchors.centerIn: parent
+        anchors.alignWhenCentered: false
+        maxPillWidth: islandRoot ? islandRoot.maxWidth : 650
         z: 999
         dominantColor: islandRoot
             ? ModeColors.rimGlowColor(
@@ -100,8 +104,8 @@ Item {
         accentGlow: islandRoot ? ModeColors.rimUsesAccentGlow(islandRoot.theme) : true
         hovered: background.hovered
         rimThickness: 5.5
-        pillWidth: islandRoot ? islandRoot.width : 0
-        pillHeight: islandRoot ? islandRoot.height : 0
+        pillWidth: background.width
+        pillHeight: mainContainer.height
         pillActive: islandRoot ? islandRoot.visible : false
     }
 
@@ -112,11 +116,12 @@ Item {
 
     // Media visualizer — shown only when the pill is actually showing media
     MediaVisualizer {
-        anchors.left: parent.left
+        anchors.left: background.left
         anchors.verticalCenter: parent.verticalCenter
         anchors.leftMargin: 16
         z: 3
-        active: islandRoot ? islandRoot.isMediaOnly : false
+        active: islandRoot ? islandRoot.visibleMedia : false
+        opacity: islandRoot ? islandRoot.labelOpacity : 1
     }
 
     // Install/uninstall progress — inset track + sliding thumb (stays inside pill caps)
@@ -141,61 +146,44 @@ Item {
     Item {
         id: textWrapper
         anchors.fill: parent
-        opacity: 1.0
+        opacity: islandRoot ? islandRoot.labelOpacity : 1
         z: 999
-
-        // Smooth fade behavior
-        Behavior on opacity {
-            NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
-        }
-
-        // Trigger fade manually when content changes
-        Timer {
-            id: fadeInTimer
-            interval: 0
-            repeat: false
-            onTriggered: textWrapper.opacity = 1.0
-        }
 
         Text {
             id: textDisplay
+            textFormat: Text.PlainText
             text: islandRoot ? islandRoot.visibleDisplayText : ""
             elide: Text.ElideRight
             wrapMode: Text.NoWrap
             maximumLineCount: 1
+            // Move the whole line instead of re-laying out glyphs on every resize.
+            readonly property real gutter: islandRoot && islandRoot.visibleMedia ? islandRoot.visualizerGutter : 0
+            readonly property real availableWidth: parent.width - 2 * (islandRoot ? islandRoot.padding : 20) - gutter
+            width: Math.min(implicitWidth, Math.max(0, availableWidth))
+            x: (parent.width + gutter - width) / 2
             anchors.verticalCenter: parent.verticalCenter
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: (islandRoot && islandRoot.isMediaOnly)
-                ? (islandRoot.padding + islandRoot.visualizerGutter)
-                : (islandRoot ? islandRoot.padding : 20)
-            anchors.rightMargin: islandRoot ? islandRoot.padding : 20
 
             font.family: islandRoot ? islandRoot.uiFont : "sans-serif"
             font.pixelSize: 14
             font.weight: Font.Medium
             font.letterSpacing: 0.3
-            color: islandRoot
-                ? ModeColors.textColor(
+            color: islandRoot && islandRoot.priorityMode === "ambient" ? ModeColors.ambientInk
+                : islandRoot ? ModeColors.textColor(
                     islandRoot.isInstalling,
                     islandRoot.isUninstalling,
                     islandRoot.isInstalled,
                     islandRoot.isUninstalled,
-                    islandRoot.isMediaOnly,
+                    islandRoot.visibleMedia,
                     islandRoot.isDefaultState
                 )
                 : "#FFFFFF"
 
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            renderType: Text.NativeRendering
+            renderType: Text.QtRendering
             antialiasing: true
             clip: true
 
-            onTextChanged: {
-                textWrapper.opacity = 0.0
-                fadeInTimer.start()
-            }
         }
     }
 
@@ -219,11 +207,6 @@ Item {
             duration: 2500
             easing.type: Easing.InOutSine
         }
-    }
-
-    // Smooth width transition (match root animatedWidth easing)
-    Behavior on width {
-        NumberAnimation { duration: 520; easing.type: Easing.InOutCubic }
     }
 
     Behavior on scale {

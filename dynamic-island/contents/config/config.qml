@@ -7,4 +7,9 @@ ConfigModel {
         icon: "preferences-desktop"
         source: "configGeneral.qml"
     }
+    ConfigCategory {
+        name: "Ambient Intelligence"
+        icon: "dialog-information"
+        source: "configAmbient.qml"
+    }
 }

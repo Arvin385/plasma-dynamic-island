@@ -1,4 +1,5 @@
 import QtQuick 2.15
+import "../code/mode.js" as Mode
 
 Item {
     id: root
@@ -56,7 +57,65 @@ Item {
         AppletCard {
             width: parent.width
             islandRoot: root.islandRoot
+            visible: islandRoot && islandRoot.settings.showAmbient
+            modeId: "ambient"
+            title: "Ambient Intelligence"
+            active: true
+            cardColor: ModeColors.cardColor(islandTheme, modeId)
+            glowColor: ModeColors.cardGlowColor(islandTheme, modeId)
+            contentComponent: Component {
+                Column {
+                    spacing: 8
+                    Repeater {
+                        model: root.islandRoot ? root.islandRoot.ambient.lines : []
+                        Row {
+                            id: finding
+                            width: parent.width
+                            spacing: 8
+                            readonly property string level: modelData.level || ""
+                            readonly property color accent: ModeColors.ambientAccent(level)
+                            Rectangle {
+                                width: 20
+                                height: 20
+                                radius: 10
+                                color: Qt.alpha(finding.accent, 0.14)
+                                Text {
+                                    anchors.centerIn: parent
+                                    color: finding.accent
+                                    font.pixelSize: 14
+                                    font.bold: true
+                                    text: finding.level === "Critical" ? "!" : finding.level === "Warning" ? "▲" : "i"
+                                }
+                            }
+                            Column {
+                                width: finding.width - 20 - finding.spacing
+                                spacing: 2
+                                Text {
+                                    visible: !!finding.level
+                                    text: finding.level
+                                    color: finding.accent
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    width: parent.width
+                                    textFormat: Text.PlainText
+                                    text: modelData.summary
+                                    color: ModeColors.ambientInk
+                                    font.pixelSize: 16
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        AppletCard {
+            width: parent.width
+            islandRoot: root.islandRoot
             modeId: "system"
+            visible: islandRoot && islandRoot.settings.showSystem
             title: "System"
             alwaysShow: true
             cardColor: ModeColors.cardColor(islandTheme, "system")
@@ -67,6 +126,7 @@ Item {
             width: parent.width
             islandRoot: root.islandRoot
             modeId: "media"
+            visible: islandRoot && islandRoot.settings.showMedia
             title: "Media"
             alwaysShow: true
             active: islandRoot && islandRoot.mediaModeActive
@@ -78,6 +138,7 @@ Item {
             width: parent.width
             islandRoot: root.islandRoot
             modeId: "llm"
+            visible: islandRoot && islandRoot.settings.showLlm
             title: "Local LLM"
             alwaysShow: true
             active: islandRoot && islandRoot.llmModeActive
@@ -89,6 +150,7 @@ Item {
             width: parent.width
             islandRoot: root.islandRoot
             modeId: "install"
+            visible: islandRoot && islandRoot.settings.showInstall
             title: "Packages"
             alwaysShow: true
             active: islandRoot && islandRoot.installModeActive
@@ -112,22 +174,13 @@ Item {
         id: systemBody
         Text {
             width: parent ? parent.width : 360
-            text: {
-                var s = islandRoot ? islandRoot.sysData : {}
-                var line = "CPU " + Math.round(Number(s.cpu || 0)) + "%"
-                         + " · RAM " + Math.round(Number(s.ram || 0)) + "%"
-                var gpus = (s && s.gpus) ? s.gpus : []
-                for (var i = 0; i < (gpus ? gpus.length : 0); ++i)
-                    line += " · " + (gpus[i].name || ("GPU" + i))
-                         + " " + Math.round(Number(gpus[i].util || 0)) + "%"
-                return line
-            }
+            textFormat: Text.PlainText
+            text: Mode.systemText(islandRoot ? islandRoot.sysData : {}, true)
             color: "#FFFFFF"
-            font.pixelSize: 12
+            font.pixelSize: 16
             font.weight: Font.Medium
             font.family: islandRoot ? islandRoot.uiFont : "sans-serif"
-            elide: Text.ElideRight
-            maximumLineCount: 1
+            wrapMode: Text.Wrap
         }
     }
 
@@ -151,7 +204,7 @@ Item {
                 maximumLineCount: 2
                 elide: Text.ElideRight
                 color: live ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.55)
-                font.pixelSize: live ? 13 : 12
+                font.pixelSize: live ? 16 : 14
                 font.weight: live ? Font.DemiBold : Font.Medium
                 font.family: islandRoot ? islandRoot.uiFont : "sans-serif"
             }
@@ -165,7 +218,7 @@ Item {
                     return parts.join(" · ")
                 }
                 color: Qt.rgba(1, 1, 1, 0.55)
-                font.pixelSize: 11
+                font.pixelSize: 14
                 elide: Text.ElideRight
                 font.family: islandRoot ? islandRoot.uiFont : "sans-serif"
             }
@@ -185,7 +238,7 @@ Item {
                     ? ((l.model || "Model") + "  ·  " + (l.runner || "?") + "  ·  ctx " + (l.context || "—"))
                     : "No local models detected"
                 color: live ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.55)
-                font.pixelSize: 12
+                font.pixelSize: 16
                 font.weight: live ? Font.DemiBold : Font.Medium
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
@@ -214,7 +267,7 @@ Item {
                          + " · " + phaseTxt
                 }
                 color: Qt.rgba(1, 1, 1, 0.8)
-                font.pixelSize: 11
+                font.pixelSize: 14
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 font.family: islandRoot ? islandRoot.uiFont : "sans-serif"
@@ -235,10 +288,11 @@ Item {
                     ? ((i.action || "") + " " + (i.package || "")).trim()
                     : "No current installations occurring"
                 color: live ? "#FFFFFF" : Qt.rgba(1, 1, 1, 0.55)
-                font.pixelSize: 12
+                font.pixelSize: 16
                 font.weight: live ? Font.DemiBold : Font.Medium
                 elide: Text.ElideRight
-                maximumLineCount: 1
+                wrapMode: Text.Wrap
+            maximumLineCount: 2
                 font.family: islandRoot ? islandRoot.uiFont : "sans-serif"
             }
             Text {
@@ -246,7 +300,7 @@ Item {
                 text: live ? (i.command || "") : ""
                 visible: live && text.length > 0
                 color: Qt.rgba(1, 1, 1, 0.55)
-                font.pixelSize: 10
+                font.pixelSize: 14
                 wrapMode: Text.WrapAnywhere
                 maximumLineCount: 2
                 elide: Text.ElideRight

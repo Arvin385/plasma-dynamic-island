@@ -61,7 +61,7 @@ PREV_IDLE=0
 PREV_TOTAL=0
 
 read_cpu() {
-    local idle total
+    local idle total user nice system iowait irq softirq steal guest guest_nice
     read -r _ user nice system idle iowait irq softirq steal guest guest_nice < /proc/stat
     idle=$((idle + iowait))
     total=$((user + nice + system + idle + irq + softirq + steal))
@@ -69,11 +69,11 @@ read_cpu() {
     local diff_total=$((total - PREV_TOTAL))
     PREV_IDLE=$idle
     PREV_TOTAL=$total
-    if (( diff_total <= 0 )); then
-        echo 0
-        return
+    CPU_PERCENT=null
+    if (( diff_total > 0 && diff_idle >= 0 && diff_idle <= diff_total )); then
+        local tenths=$(( (1000 * (diff_total - diff_idle) + diff_total / 2) / diff_total ))
+        CPU_PERCENT="$((tenths / 10)).$((tenths % 10))"
     fi
-    python3 -c "print(round((1 - $diff_idle / $diff_total) * 100, 1))" 2>/dev/null || echo 0
 }
 
 read_ram() {
@@ -86,117 +86,28 @@ print(round((1 - avail / total) * 100, 1))
 PY
 }
 
-read_gpus() {
-    set +e
-    set +o pipefail
-    local gpus="["
-    local first=1
-    if command -v nvidia-smi &>/dev/null; then
-        while IFS=, read -r name util; do
-            name=$(echo "$name" | xargs)
-            util=$(echo "$util" | tr -dc '0-9.')
-            [[ -z "$util" ]] && util=0
-            if (( first )); then first=0; else gpus+=","; fi
-            gpus+=$(printf '{"name":%s,"util":%s}' "$(json_escape "$name")" "$util")
-        done < <(nvidia-smi --query-gpu=name,utilization.gpu --format=csv,noheader,nounits 2>/dev/null || true)
-    elif command -v gputop &>/dev/null; then
-        # Xe / modern Intel: intel_gpu_top does not support Xe; gputop needs a PTY
-        local util gtfile
-        gtfile=$(mktemp)
-        timeout 2.2 script -q -c 'gputop -d 0.35 -n 2' "$gtfile" >/dev/null 2>&1 || true
-        util=$(python3 -c '
-import re, sys
-path = sys.argv[1]
-try:
-    text = open(path, "rb").read().decode("utf-8", "ignore")
-except Exception:
-    print(0); raise SystemExit
-text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)
-vals = []
-for line in text.splitlines():
-    if "NAME" in line or "Frequency" in line or "DRM minor" in line:
-        continue
-    m = re.search(r"\|\s*([\d.]+)%\s*\|\|", line)
-    if m:
-        vals.append(float(m.group(1)))
-total = min(100.0, round(sum(vals), 1)) if vals else 0.0
-if total < 1.0:
-    freqs = re.findall(r"GT\d+-(\d+)/(\d+)", text)
-    if freqs:
-        ratios = [int(a)/int(b) for a,b in freqs if int(b) > 0]
-        if ratios:
-            r = max(ratios)
-            total = round(max(0.0, (r - 0.25) / 0.75 * 100), 1) if r > 0.35 else 0.0
-print(total)
-' "$gtfile" 2>/dev/null)
-        rm -f "$gtfile"
-        util=${util:-0}
-        gpus+=$(printf '{"name":%s,"util":%s}' "$(json_escape "Intel GPU")" "$util")
-        first=0
-    elif command -v intel_gpu_top &>/dev/null; then
-        local util
-        util=$(timeout 0.8 intel_gpu_top -J -s 100 -n 2 -o - 2>/dev/null | python3 -c '
-import json,sys
-raw=sys.stdin.read().strip()
-objs=[]; buf=""; depth=0
-for ch in raw:
-    if ch=="{": depth+=1
-    if depth: buf+=ch
-    if ch=="}":
-        depth-=1
-        if depth==0 and buf:
-            try: objs.append(json.loads(buf))
-            except Exception: pass
-            buf=""
-if not objs:
-    print(0); raise SystemExit
-eng = objs[-1].get("engines") or {}
-vals=[float(v["busy"]) for v in eng.values() if isinstance(v,dict) and "busy" in v]
-print(round(sum(vals)/len(vals),1) if vals else 0)
-' 2>/dev/null)
-        util=${util:-0}
-        if [[ "$util" != "0" || ! -e /sys/devices/xe_* ]]; then
-            gpus+=$(printf '{"name":%s,"util":%s}' "$(json_escape "Intel GPU")" "$util")
-            first=0
-        fi
-    fi
-    if (( first )) && [[ -d /sys/class/drm ]]; then
-        local i=0
-        for card in /sys/class/drm/card[0-9]; do
-            local busy="${card}/device/gpu_busy_percent"
-            if [[ -f "$busy" ]]; then
-                local u
-                u=$(cat "$busy" 2>/dev/null || echo 0)
-                if (( first )); then first=0; else gpus+=","; fi
-                gpus+=$(printf '{"name":%s,"util":%s}' "$(json_escape "GPU $i")" "$u")
-                i=$((i + 1))
-            fi
-        done
-    fi
-    gpus+="]"
-    echo "$gpus"
-    set -e
-    set -o pipefail
-}
+GPU_HELPER="${BASH_SOURCE[0]%/*}/di-gpu.py"
+GPU_STATE='{}'
+GPU_ROWS='[]'
+GPU_NEXT=0
 
 collect_sys() {
-    local cpu ram gpus
-    cpu=$(read_cpu)
+    local cpu ram output
+    # Keep counter updates in this shell, not a command substitution.
+    read_cpu
+    cpu=$CPU_PERCENT
     ram=$(read_ram)
-    # GPU sample is expensive (gputop+PTY); reuse last sample for a few seconds
-    local now gpu_cache="$CACHE_DIR/dynamic-island-gpu-cache.txt"
-    now=$(date +%s)
-    if [[ -f "$gpu_cache" ]]; then
-        local ts body
-        IFS='|' read -r ts body < "$gpu_cache" || true
-        if [[ -n "${ts:-}" && $((now - ts)) -lt 3 && -n "${body:-}" ]]; then
-            gpus="$body"
+    if (( SECONDS >= GPU_NEXT )); then
+        if output=$(python3 "$GPU_HELPER" <<< "$GPU_STATE"); then
+            GPU_ROWS=${output%%$'\n'*}
+            GPU_STATE=${output#*$'\n'}
+        else
+            GPU_ROWS='[]'
+            GPU_STATE='{}'
         fi
+        GPU_NEXT=$((SECONDS + 3))
     fi
-    if [[ -z "${gpus:-}" ]]; then
-        gpus=$(read_gpus)
-        printf '%s|%s\n' "$now" "$gpus" > "$gpu_cache"
-    fi
+    local gpus="$GPU_ROWS"
     local user_name
     user_name=$(read_user_name)
     write_json "$SYS_JSON" "{\"cpu\":$cpu,\"ram\":$ram,\"gpus\":$gpus,\"user_name\":$(json_escape "$user_name")}"
@@ -369,12 +280,12 @@ proc_stats_for() {
     # prints: cpu% ram% ram_mb
     local pat=$1
     python3 - <<PY
-import os, glob, subprocess
+import os, glob, time
 pats = [p.strip().lower() for p in """$pat""".split("|") if p.strip()]
 pids = []
 for d in glob.glob("/proc/[0-9]*"):
     try:
-        cmd = open(d + "/cmdline", "rb").read().decode("utf-8", "ignore").lower()
+        cmd = open(d + "/cmdline", "rb").read().replace(b"\0", b" ").decode("utf-8", "ignore").lower()
         if any(p in cmd for p in pats):
             pids.append(int(d.split("/")[-1]))
     except Exception:
@@ -386,13 +297,24 @@ for pid in pids:
         rss += int(st[1]) * os.sysconf("SC_PAGE_SIZE")
     except Exception:
         pass
+# ps %cpu averages over process lifetime, long after inference stops.
+def ticks():
+    result = {}
+    for pid in pids:
+        try:
+            fields = open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()
+            result[pid] = int(fields[11]) + int(fields[12])
+        except (OSError, IndexError, ValueError):
+            pass
+    return result
+
 cpu = 0.0
 if pids:
-    try:
-        out = subprocess.check_output(["ps", "-o", "%cpu=", "-p", ",".join(map(str, pids))], text=True)
-        cpu = sum(float(x) for x in out.split() if x.strip())
-    except Exception:
-        cpu = 0.0
+    start = time.monotonic()
+    before = ticks()
+    time.sleep(0.1)
+    delta = sum(t - before[p] for p, t in ticks().items() if p in before)
+    cpu = 100 * delta / os.sysconf("SC_CLK_TCK") / (time.monotonic() - start)
 mem_total = 1
 try:
     mem_total = int(open("/proc/meminfo").read().split("MemTotal:")[1].split()[0]) * 1024
@@ -406,7 +328,6 @@ PY
 
 gpu_util_for_llm() {
     # Prefer NVIDIA compute apps for matched PIDs; else reuse last sys GPU sample
-    # (never run gputop here — it blocks ~2s and stalls the whole collector)
     local pat=$1
     python3 - <<PY
 import glob, subprocess, os, json
@@ -572,7 +493,7 @@ if not cur:
         print(f"generating|{prev_tps}")
         raise SystemExit
     save_cache({"ts": now, "decoded": 0, "prompt_done": 0, "tps": 0, "phase": "idle"})
-    print("idle|0")
+    print("inactive|0")
     raise SystemExit
 
 decoded = cur["decoded"]
@@ -606,10 +527,16 @@ dt = max(0.05, now - prev_ts)
 d_dec = decoded - prev_dec
 d_prompt = prompt_done - prev_prompt
 
+# Polling the same counters is not evidence of continued progress.
+progress = float(prev.get("progress_ts") or prev_ts)
+if d_dec or d_prompt or prev_phase == "idle":
+    progress = now
 phase = "idle"
 tps = 0.0
 
-if d_dec > 0 and dt > 0:
+if now - progress >= 10:
+    phase = "inactive"
+elif d_dec > 0 and dt > 0:
     phase = "generating"
     tps = round(d_dec / dt, 1)
 elif d_prompt > 0 and d_dec <= 0:
@@ -618,7 +545,7 @@ elif d_prompt > 0 and d_dec <= 0:
 elif decoded > 0 and (prompt_total <= 0 or prompt_done >= max(prompt_total - 1, 0) or d_prompt <= 0):
     phase = "generating"
     # Hold last rate briefly; decay to processing (tps=0) if stalled
-    if prev_phase == "generating" and prev_tps > 0 and (now - prev_ts) < 1.5:
+    if prev_phase == "generating" and prev_tps > 0 and (now - progress) < 1.5:
         tps = prev_tps
     else:
         tps = 0.0
@@ -633,6 +560,7 @@ save_cache({
     "ts": now,
     "decoded": decoded,
     "prompt_done": prompt_done,
+    "progress_ts": progress,
     "tps": tps if phase == "generating" else 0.0,
     "phase": phase,
 })
@@ -647,7 +575,7 @@ collect_llm() {
     # ── LM Studio first via `lms ps --json` (loaded contextLength, not max) ──
     if command -v lms &>/dev/null; then
         local lms_json
-        lms_json=$(lms ps --json 2>/dev/null || true)
+        lms_json=$(timeout -k 1 2 lms ps --json 2>/dev/null || true)
         if [[ -n "$lms_json" && "$lms_json" != "[]" ]]; then
             local parsed
             parsed=$(LMS_JSON="$lms_json" python3 - <<'PY'
@@ -682,6 +610,8 @@ PY
                 elif [[ "${slot_phase:-}" == "prompt" ]]; then
                     phase="prompt"
                     tps=0
+                elif [[ "$slot_phase" == "inactive" ]]; then
+                    phase="idle"
                 elif [[ "${phase_hint}" == "generating" || "${phase_hint}" == "busy" ]]; then
                     # lms busy but slots not ready — never invent prompt tok/s
                     phase="generating"
@@ -696,13 +626,12 @@ PY
 
     # Fallback: LM Studio HTTP API (loaded_instances / loaded_context_length only)
     if [[ "$loaded" != "true" ]]; then
-        if curl -sf --max-time 0.5 http://127.0.0.1:1234/api/v1/models >/tmp/di-lms-v1.json 2>/dev/null \
-           || curl -sf --max-time 0.5 http://127.0.0.1:1234/api/v0/models >/tmp/di-lms-v0.json 2>/dev/null; then
-            local lms
-            lms=$(python3 - <<'PY'
+        local response lms
+        if response=$(curl -sf --max-time 0.5 http://127.0.0.1:1234/api/v1/models) \
+           || response=$(curl -sf --max-time 0.5 http://127.0.0.1:1234/api/v0/models); then
+            lms=$(LMS_JSON="$response" python3 - <<'PY'
 import json, os
-def from_v1(path):
-    data = json.load(open(path))
+def from_v1(data):
     for m in data.get("models") or []:
         insts = m.get("loaded_instances") or []
         if not insts:
@@ -715,8 +644,7 @@ def from_v1(path):
         return name, ctx, size_mb
     return None
 
-def from_v0(path):
-    data = json.load(open(path))
+def from_v0(data):
     for m in data.get("data") or []:
         if str(m.get("state","")).lower() not in ("loaded", "active") and not m.get("loaded"):
             continue
@@ -726,13 +654,11 @@ def from_v0(path):
         return name, ctx, 0
     return None
 
-result = None
-if os.path.exists("/tmp/di-lms-v1.json"):
-    try: result = from_v1("/tmp/di-lms-v1.json")
-    except Exception: result = None
-if result is None and os.path.exists("/tmp/di-lms-v0.json"):
-    try: result = from_v0("/tmp/di-lms-v0.json")
-    except Exception: result = None
+try:
+    data = json.loads(os.environ["LMS_JSON"])
+    result = from_v1(data) or from_v0(data)
+except Exception:
+    result = None
 if not result:
     print("|||")
 else:
@@ -800,8 +726,8 @@ PY
             if python3 -c "import sys; sys.exit(0 if float('${gpu:-0}') <= 0 else 1)"; then
                 gpu=$(gpu_util_for_llm 'ollama')
             fi
-            # Ollama has no live slots API — CPU/GPU heuristic only, no tok/s
-            if python3 -c "import sys; sys.exit(0 if float('${cpu:-0}')>15 or float('${gpu:-0}')>10 else 1)"; then
+            # GPU utilization is device-wide, not proof of Ollama activity.
+            if python3 -c "import sys; sys.exit(0 if float('${cpu:-0}')>15 else 1)"; then
                 phase="busy"
             else
                 phase="idle"
@@ -811,7 +737,7 @@ PY
     fi
 
     if [[ "$loaded" != "true" ]]; then
-        write_json "$LLM_JSON" '{"model":"","context":"","runner":"","cpu":0,"ram":0,"ram_mb":0,"size_mb":0,"gpu":0,"phase":"idle","tokens_per_second":0,"loaded":false}'
+        write_json "$LLM_JSON" '{"updated_ms":'"$(date +%s%3N)"',"model":"","context":"","runner":"","cpu":0,"ram":0,"ram_mb":0,"size_mb":0,"gpu":0,"phase":"idle","tokens_per_second":0,"loaded":false}'
         return
     fi
 
@@ -824,8 +750,9 @@ PY
 DI_MODEL="$model" DI_CTX="$context" DI_RUNNER="$runner" DI_PHASE="$phase" \
 DI_CPU="${cpu:-0}" DI_RAM="${ram:-0}" DI_RAM_MB="${ram_mb:-0}" DI_SIZE_MB="${size_mb:-0}" \
 DI_GPU="${gpu:-0}" DI_TPS="${tps:-0}" python3 - <<'PY'
-import json, os
+import json, os, time
 print(json.dumps({
+  "updated_ms": int(time.time() * 1000),
   "model": os.environ.get("DI_MODEL", ""),
   "context": os.environ.get("DI_CTX", ""),
   "runner": os.environ.get("DI_RUNNER", ""),
@@ -843,7 +770,7 @@ PY
 }
 
 # Prime CPU counters
-read_cpu >/dev/null || true
+read_cpu
 sleep 0.2
 
 echo "[di-v13-collector] writing to $CACHE_DIR"

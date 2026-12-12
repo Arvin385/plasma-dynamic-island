@@ -22,6 +22,17 @@ import QtQuick 2.15
 // All functions take `theme` explicitly so callers keep their bindings reactive:
 // a theme change re-evaluates every binding that references islandRoot.theme.
 QtObject {
+    readonly property color ambientSilver: "#C3C8CE"
+    readonly property color ambientInk: "#F3F5F7"
+    readonly property color ambientHeading: "#D2D6DB"
+    readonly property color ambientBase: "#191B1E"
+    function ambientAccent(level) {
+        if (level === "Critical") return "#FF8585"
+        if (level === "Warning") return "#FFD078"
+        if (level === "Info") return "#76DBBC"
+        return ambientSilver
+    }
+
     id: root
 
     // --- Classic palette -----------------------------------------------------
@@ -38,6 +49,7 @@ QtObject {
             return Qt.rgba(0.12, 0.35, 0.65, 1.0)
         }
         if (mode === "media") return Qt.rgba(0.4, 0.2, 0.5, 1.0)
+        if (mode === "ambient") return ambientSilver
         if (mode === "llm") return Qt.rgba(0.15, 0.35, 0.4, 1.0)
         if (isInstalling) return Qt.rgba(0.12, 0.35, 0.65, 1.0)
         if (isUninstalling) return Qt.rgba(0.75, 0.25, 0.15, 1.0)
@@ -62,6 +74,7 @@ QtObject {
             return "#8A5A2E"       // bronze (installing)
         }
         if (mode === "media") return "#9C7A24"   // gold
+        if (mode === "ambient") return ambientSilver
         if (mode === "llm") return "#8A5A2E"     // bronze
         if (isInstalling) return "#8A5A2E"
         if (isUninstalling) return "#15151B"
@@ -83,6 +96,7 @@ QtObject {
             return "#7B5E42"       // brown (installing)
         }
         if (mode === "media") return "#6B3A28"   // mahogany
+        if (mode === "ambient") return ambientSilver
         if (mode === "llm") return "#4F3A2A"     // walnut
         if (isInstalling) return "#7B5E42"
         if (isUninstalling) return "#5C2E1A"
@@ -95,6 +109,7 @@ QtObject {
     // --- Pill background -----------------------------------------------------
 
     function pillColor(theme, mode, rawAction, isInstalling, isUninstalling, isInstalled, isUninstalled, isMediaOnly) {
+        if (mode === "ambient") return ambientBase
         if (theme === "midnight")
             // Same near-black as the Classic idle ("Hello, …!") background.
             return Qt.rgba(0.08, 0.08, 0.08, 1.0)
@@ -142,6 +157,7 @@ QtObject {
     function classicCardColor(modeId, installModeActive, rawAction) {
         if (modeId === "system") return "#1E4D6B"
         if (modeId === "media") return "#5B2A7A"
+        if (modeId === "ambient") return ambientSilver
         if (modeId === "llm") return "#0D5C56"
         if (modeId === "install") {
             if (!installModeActive) return "#1E4A7A"
@@ -156,6 +172,7 @@ QtObject {
     function metalCardColor(modeId, installModeActive, rawAction) {
         if (modeId === "system") return "#3E454E"   // steel
         if (modeId === "media") return "#54401A"    // dark gold
+        if (modeId === "ambient") return ambientSilver
         if (modeId === "llm") return "#4E3620"      // dark bronze
         if (modeId === "install") {
             if (!installModeActive) return "#232329"
@@ -170,6 +187,7 @@ QtObject {
     function woodCardColor(modeId, installModeActive, rawAction) {
         if (modeId === "system") return "#4A3524"   // walnut
         if (modeId === "media") return "#6B3A28"    // mahogany
+        if (modeId === "ambient") return ambientSilver
         if (modeId === "llm") return "#5C4632"      // brown
         if (modeId === "install") {
             if (!installModeActive) return "#4F3A2A"
@@ -182,6 +200,7 @@ QtObject {
     }
 
     function cardColor(theme, modeId, installModeActive, rawAction) {
+        if (modeId === "ambient") return ambientBase
         if (theme === "midnight")
             return Qt.rgba(0.09, 0.10, 0.13, 1.0)   // near-black card
         if (theme === "wood")
@@ -197,6 +216,7 @@ QtObject {
     // Midnight echoes the classic accent color as a glow; Wood/Metal a brighter
     // shade of their own card fill.
     function cardGlowColor(theme, modeId, installModeActive, rawAction) {
+        if (modeId === "ambient") return ambientSilver
         if (theme === "midnight")
             return classicCardColor(modeId, installModeActive, rawAction)
         if (theme === "wood")
