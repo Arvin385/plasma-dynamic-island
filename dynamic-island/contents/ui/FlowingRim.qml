@@ -6,6 +6,9 @@ Canvas {
     id: rim
 
     property color dominantColor: Qt.rgba(0.08, 0.08, 0.08, 1.0)
+    // When true (Classic/Midnight) the rim flows through mint/purple/gold accents.
+    // When false (Wood/Metal) the rim is just a tad brighter than the background.
+    property bool accentGlow: true
     property bool hovered: false
     property real rimThickness: 5.5
     property real pillWidth: 0
@@ -51,31 +54,42 @@ Canvas {
         ctx.translate(strokeInset, strokeInset)
 
         const dom = dominantColor
-        const bright = qmlColorToRgba(Qt.lighter(dom, 2.2), 1.0)
-        const mintAccent = Qt.rgba(0, 1, 0.8, 1)
-        const purpAccent = Qt.rgba(0.6, 0.2, 0.9, 1)
-        const goldAccent = Qt.rgba(1, 0.85, 0.3, 1)
-
-        // Canvas addColorStop requires CSS color strings, not QColor
-        const domMint = qmlColorToRgba(blendColors(dom, mintAccent, 0.2))
-        const domPurp = qmlColorToRgba(blendColors(dom, purpAccent, 0.2))
-        const domGold = qmlColorToRgba(blendColors(dom, goldAccent, 0.2))
-        const mintPurp = qmlColorToRgba(blendColors(blendColors(dom, mintAccent, 0.2), blendColors(dom, purpAccent, 0.2), 0.4))
-        const purpGold = qmlColorToRgba(blendColors(blendColors(dom, purpAccent, 0.2), blendColors(dom, goldAccent, 0.2), 0.4))
-
         const loopWidth = Math.max(w * 8, 1)
         const offset = gradientShift % loopWidth
         const gradient = ctx.createLinearGradient(-loopWidth + offset, 0, offset, 0)
 
-        gradient.addColorStop(0.00, bright)
-        gradient.addColorStop(0.15, domMint)
-        gradient.addColorStop(0.30, bright)
-        gradient.addColorStop(0.40, mintPurp)
-        gradient.addColorStop(0.50, domPurp)
-        gradient.addColorStop(0.60, purpGold)
-        gradient.addColorStop(0.70, bright)
-        gradient.addColorStop(0.85, domGold)
-        gradient.addColorStop(1.00, bright)
+        if (accentGlow) {
+            const bright = qmlColorToRgba(Qt.lighter(dom, 2.2), 1.0)
+            const mintAccent = Qt.rgba(0, 1, 0.8, 1)
+            const purpAccent = Qt.rgba(0.6, 0.2, 0.9, 1)
+            const goldAccent = Qt.rgba(1, 0.85, 0.3, 1)
+
+            // Canvas addColorStop requires CSS color strings, not QColor
+            const domMint = qmlColorToRgba(blendColors(dom, mintAccent, 0.2))
+            const domPurp = qmlColorToRgba(blendColors(dom, purpAccent, 0.2))
+            const domGold = qmlColorToRgba(blendColors(dom, goldAccent, 0.2))
+            const mintPurp = qmlColorToRgba(blendColors(blendColors(dom, mintAccent, 0.2), blendColors(dom, purpAccent, 0.2), 0.4))
+            const purpGold = qmlColorToRgba(blendColors(blendColors(dom, purpAccent, 0.2), blendColors(dom, goldAccent, 0.2), 0.4))
+
+            gradient.addColorStop(0.00, bright)
+            gradient.addColorStop(0.15, domMint)
+            gradient.addColorStop(0.30, bright)
+            gradient.addColorStop(0.40, mintPurp)
+            gradient.addColorStop(0.50, domPurp)
+            gradient.addColorStop(0.60, purpGold)
+            gradient.addColorStop(0.70, bright)
+            gradient.addColorStop(0.85, domGold)
+            gradient.addColorStop(1.00, bright)
+        } else {
+            // Wood: glow tracks the background, only a touch brighter.
+            const softBright = qmlColorToRgba(Qt.lighter(dom, 1.18), 1.0)
+            const softMid = qmlColorToRgba(Qt.lighter(dom, 1.08), 1.0)
+            gradient.addColorStop(0.00, softMid)
+            gradient.addColorStop(0.35, softBright)
+            gradient.addColorStop(0.55, softMid)
+            gradient.addColorStop(0.80, softBright)
+            gradient.addColorStop(1.00, softMid)
+        }
 
         ctx.save()
         ctx.beginPath()

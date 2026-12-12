@@ -30,6 +30,7 @@ Item {
 
         property color dominantColor: islandRoot
             ? ModeColors.pillColor(
+                islandRoot.theme,
                 islandRoot.priorityMode,
                 String((islandRoot.installData && islandRoot.installData.action) || ""),
                 islandRoot.isInstalling,
@@ -84,7 +85,19 @@ Item {
     FlowingRim {
         anchors.centerIn: parent
         z: 999
-        dominantColor: background.dominantColor
+        dominantColor: islandRoot
+            ? ModeColors.rimGlowColor(
+                islandRoot.theme,
+                islandRoot.priorityMode,
+                String((islandRoot.installData && islandRoot.installData.action) || ""),
+                islandRoot.isInstalling,
+                islandRoot.isUninstalling,
+                islandRoot.isInstalled,
+                islandRoot.isUninstalled,
+                islandRoot.isMediaOnly
+            )
+            : Qt.rgba(0.08, 0.08, 0.08, 1.0)
+        accentGlow: islandRoot ? ModeColors.rimUsesAccentGlow(islandRoot.theme) : true
         hovered: background.hovered
         rimThickness: 5.5
         pillWidth: islandRoot ? islandRoot.width : 0

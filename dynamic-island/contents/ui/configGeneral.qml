@@ -23,4 +23,45 @@ Kirigami.FormLayout {
         wrapMode: Text.WordWrap
         font: Kirigami.Theme.smallFont
     }
+
+    // cfg_theme binds to the `theme` entry in config/main.xml. The combo stores
+    // lowercase keys (classic | midnight | wood | metal) so the value is stable
+    // regardless of the display label's capitalization.
+    property alias cfg_theme: themeCombo.themeKey
+
+    ComboBox {
+        id: themeCombo
+        Kirigami.FormData.label: "Theme"
+
+        readonly property var keys: ["classic", "midnight", "wood", "metal"]
+        readonly property var labels: ["Classic", "Midnight", "Wood", "Metal"]
+
+        property string themeKey: "classic"
+        model: labels
+
+        onThemeKeyChanged: {
+            var idx = keys.indexOf(themeKey)
+            currentIndex = idx >= 0 ? idx : 0
+        }
+        onActivated: themeKey = keys[index]
+    }
+
+    Label {
+        Layout.fillWidth: true
+        text: {
+            switch (themeCombo.themeKey) {
+            case "midnight":
+                return "Dark pill that keeps the mode color as a glowing rim."
+            case "wood":
+                return "Warm beige, brown, walnut and mahogany tones."
+            case "metal":
+                return "Gold, bronze, silver and obsidian tones."
+            default:
+                return "Original Dynamic Island colors."
+            }
+        }
+        opacity: 0.7
+        wrapMode: Text.WordWrap
+        font: Kirigami.Theme.smallFont
+    }
 }

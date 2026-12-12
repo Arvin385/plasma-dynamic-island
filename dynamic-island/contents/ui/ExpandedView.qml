@@ -4,6 +4,9 @@ Item {
     id: root
     property var islandRoot
 
+    // Theme from the root, defaulted for null-safety in the card bindings.
+    readonly property string islandTheme: islandRoot ? islandRoot.theme : "classic"
+
     implicitWidth: 410
     // 24px of headroom above the top card for the floating minimize button
     implicitHeight: stack.implicitHeight + 24
@@ -56,7 +59,8 @@ Item {
             modeId: "system"
             title: "System"
             alwaysShow: true
-            cardColor: ModeColors.cardColor("system")
+            cardColor: ModeColors.cardColor(islandTheme, "system")
+            glowColor: ModeColors.cardGlowColor(islandTheme, "system")
             contentComponent: systemBody
         }
         AppletCard {
@@ -66,7 +70,8 @@ Item {
             title: "Media"
             alwaysShow: true
             active: islandRoot && islandRoot.mediaModeActive
-            cardColor: ModeColors.cardColor("media")
+            cardColor: ModeColors.cardColor(islandTheme, "media")
+            glowColor: ModeColors.cardGlowColor(islandTheme, "media")
             contentComponent: mediaBody
         }
         AppletCard {
@@ -76,7 +81,8 @@ Item {
             title: "Local LLM"
             alwaysShow: true
             active: islandRoot && islandRoot.llmModeActive
-            cardColor: ModeColors.cardColor("llm")
+            cardColor: ModeColors.cardColor(islandTheme, "llm")
+            glowColor: ModeColors.cardGlowColor(islandTheme, "llm")
             contentComponent: llmBody
         }
         AppletCard {
@@ -87,6 +93,13 @@ Item {
             alwaysShow: true
             active: islandRoot && islandRoot.installModeActive
             cardColor: ModeColors.cardColor(
+                islandTheme,
+                "install",
+                islandRoot && islandRoot.installModeActive,
+                String((islandRoot && islandRoot.installData && islandRoot.installData.action) || "")
+            )
+            glowColor: ModeColors.cardGlowColor(
+                islandTheme,
                 "install",
                 islandRoot && islandRoot.installModeActive,
                 String((islandRoot && islandRoot.installData && islandRoot.installData.action) || "")

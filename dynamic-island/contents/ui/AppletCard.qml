@@ -8,6 +8,9 @@ Item {
     property bool alwaysShow: false
     property bool active: false
     property color cardColor: "#2A5A8C"
+    // Themed glow border. Transparent (Classic) → no border; Midnight/Wood/Metal
+    // pass a color so the card echoes the pill's glow language.
+    property color glowColor: "transparent"
     property Component contentComponent
 
     readonly property bool shown: true
@@ -29,7 +32,8 @@ Item {
         radius: 14
         color: root.prioritized ? Qt.lighter(root.cardColor, 1.15) : root.cardColor
         opacity: root.dimmed ? 0.72 : 1
-        border.width: 0
+        border.width: root.glowColor.a > 0 ? 1.5 : 0
+        border.color: root.glowColor
 
         Row {
             id: row

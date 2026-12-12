@@ -9,5 +9,9 @@
       <label>Name shown in the idle greeting</label>
       <default></default>
     </entry>
+    <entry name="theme" type="String">
+      <label>Visual theme for the pill and cards (classic | midnight | wood | metal)</label>
+      <default>classic</default>
+    </entry>
   </group>
 </kcfg>

@@ -37,6 +37,8 @@ PlasmoidItem {
         return "there"
     }
     readonly property string idleGreeting: "Hello, " + displayName + "!"
+    // Visual theme (classic | midnight | wood | metal), from Settings → General.
+    readonly property string theme: String(Plasmoid.configuration.theme || "classic").toLowerCase()
     property int playerPid: 0
 
     property real animatedWidth: 200
